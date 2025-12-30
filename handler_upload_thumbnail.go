@@ -1,16 +1,20 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
 )
 
-func getThumbnailFromForm(r *http.Request) (data []byte, mediaType string, err error) {
+func getThumbnailFromForm(r *http.Request) (data multipart.File, extension string, err error) {
 	const MaxMemory = 10 << 20
 	err = r.ParseMultipartForm(MaxMemory)
 	if err != nil {
@@ -23,13 +27,14 @@ func getThumbnailFromForm(r *http.Request) (data []byte, mediaType string, err e
 	}
 	defer file.Close()
 
-	mediaType = fileHeader.Header.Get("Content-Type")
-
-	fileData, err := io.ReadAll(file)
-	if err != nil {
-		return nil, "", err
+	extension = fileHeader.Header.Get("Content-Type")
+	preffix := "image/"
+	if !strings.HasPrefix(extension, preffix) {
+		return nil, "", errors.New("thumbnail is not an image")
 	}
-	return fileData, mediaType, nil
+	extension = strings.TrimPrefix(extension, preffix)
+
+	return file, extension, nil
 }
 
 func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Request) {
@@ -66,16 +71,27 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	data, mediaType, err := getThumbnailFromForm(r)
+	file, extension, err := getThumbnailFromForm(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting the thumbnail", err)
 		return
 	}
 
-	// url := "http://localhost:" + cfg.port + "/api/thumbnails/" + videoID.String()
-	url := dataURL
-	video.ThumbnailURL = &url
+	path := filepath.Join(cfg.assetsRoot, videoID.String()+"."+extension)
+	thumbnail, err := os.Create(path)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Error storing thumbnail", err)
+		return
+	}
+	defer thumbnail.Close()
+	_, err = io.Copy(thumbnail, file)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Error storing thumbnail", err)
+		return
+	}
 
+	url := "http://localhost:" + cfg.port + "/" + path
+	video.ThumbnailURL = &url
 	cfg.db.UpdateVideo(video)
 
 	respondWithJSON(w, http.StatusOK, video)
