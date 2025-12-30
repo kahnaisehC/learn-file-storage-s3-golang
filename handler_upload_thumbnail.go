@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -84,7 +86,16 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	path := filepath.Join(cfg.assetsRoot, videoID.String()+"."+extension)
+	randomData := make([]byte, 32)
+	_, err = rand.Read(randomData[:])
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Internal server error", err)
+		return
+	}
+	fileName := base64.RawURLEncoding.EncodeToString(randomData)
+
+	path := filepath.Join(cfg.assetsRoot, fileName+"."+extension)
+
 	thumbnail, err := os.Create(path)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Error storing thumbnail", err)
