@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -27,12 +28,18 @@ func getThumbnailFromForm(r *http.Request) (data multipart.File, extension strin
 	}
 	defer file.Close()
 
-	extension = fileHeader.Header.Get("Content-Type")
-	preffix := "image/"
-	if !strings.HasPrefix(extension, preffix) {
+	contentType := fileHeader.Header.Get("Content-Type")
+
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, "", err
+	}
+
+	prefix := "image/"
+	if !strings.HasPrefix(mediaType, prefix) {
 		return nil, "", errors.New("thumbnail is not an image")
 	}
-	extension = strings.TrimPrefix(extension, preffix)
+	extension = strings.TrimPrefix(mediaType, prefix)
 
 	return file, extension, nil
 }
